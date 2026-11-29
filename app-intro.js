@@ -51,12 +51,13 @@ function introLoadPrefs() {
     show,
     isize: [240, 360, 480, 720].includes(o.isize) ? o.isize : 480,
     ibg: o.ibg === 'color' ? 'color' : 'none',
-    ibgc: (typeof o.ibgc === 'string' && /^#[0-9a-fA-F]{6}$/.test(o.ibgc)) ? o.ibgc : '#ffffff'
+    ibgc: (typeof o.ibgc === 'string' && /^#[0-9a-fA-F]{6}$/.test(o.ibgc)) ? o.ibgc : '#ffffff',
+    hq: o.hq !== false
   };
 }
 function introSavePrefs() {
   if (!introState) return;
-  try { localStorage.setItem(INTRO_PREF_KEY, JSON.stringify({ layout: introState.layout, bg: introState.bg, dim: introState.dim, show: introState.show, isize: introState.isize, ibg: introState.ibg, ibgc: introState.ibgc })); } catch (e) { /* 残せなくても、使うには困らない */ }
+  try { localStorage.setItem(INTRO_PREF_KEY, JSON.stringify({ layout: introState.layout, bg: introState.bg, dim: introState.dim, show: introState.show, isize: introState.isize, ibg: introState.ibg, ibgc: introState.ibgc, hq: introState.hq !== false })); } catch (e) { /* 残せなくても、使うには困らない */ }
 }
 
 // ---------- 画像の読み込み ----------
@@ -161,6 +162,37 @@ function introDrawBackground(ctx, W, H, st) {
   }
 }
 // 後ろに、薄く大きく置く立ち絵(飾り)。主な立ち絵と同じ絵・同じ向きで、位置と大きさを変えられる
+// 大きな立ち絵を小さく描くと、ギザギザ(ガビガビ)になるので、半分ずつ縮めた絵を持っておき(ミップ)、描く大きさに近いものから描く。
+// 縮めた絵は、元の画像に付けて持つ(元の画像が無くなれば、一緒に消える)。作れなければ、元の画像でそのまま描く
+function introMipFor(im, tw) {
+  try {
+    const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height;
+    if (!iw || !ih || !(tw > 0) || tw >= iw * 0.75) return im;
+    const chain = im._mips || (im._mips = []);
+    let src = im, w = iw, h = ih, best = im;
+    for (let lv = 0; lv < 8; lv++) {
+      const nw = Math.round(w / 2), nh = Math.round(h / 2);
+      if (nw < tw || nw < 8 || nh < 8) break;
+      if (!chain[lv]) {
+        const cv = document.createElement('canvas'); cv.width = nw; cv.height = nh;
+        const c = cv.getContext('2d'); if (!c) return best;
+        c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
+        c.drawImage(src, 0, 0, nw, nh);
+        chain[lv] = cv;
+      }
+      src = chain[lv]; w = nw; h = nh; best = src;
+    }
+    return best;
+  } catch (e) { return im; }
+}
+function introDrawBig(ctx, im, dx, dy, dw, dh) {
+  let sc = 1;
+  try { const t = ctx.getTransform(); sc = Math.hypot(t.a, t.b) || 1; } catch (e) { sc = 1; }    // 荒い調べ用の小さなcanvasでも、描く大きさに合った縮め方にする
+  const src = introMipFor(im, dw * sc);
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(src, dx, dy, dw, dh);
+}
+
 function introDrawBackBackdrop(ctx, W, H, st) {
   const bk = st.bk, im = st.pImg;
   if (!bk || !bk.on || !im) return;
@@ -182,7 +214,7 @@ function introDrawBackBackdrop(ctx, W, H, st) {
   ctx.globalAlpha = Math.max(0.02, Math.min(0.8, bk.a == null ? 0.18 : bk.a));
   ctx.translate(cx, bottom);
   if (st.flip) ctx.scale(-1, 1);
-  ctx.drawImage(im, -iw * s / 2, -ih * s, iw * s, ih * s);
+  introDrawBig(ctx, im, -iw * s / 2, -ih * s, iw * s, ih * s);
   ctx.restore();
 }
 
@@ -198,7 +230,7 @@ function introDrawPortrait(ctx, W, H, st) {
   ctx.save();
   ctx.translate(cx, bottom);
   if (st.flip) ctx.scale(-1, 1);
-  ctx.drawImage(im, -iw * s / 2, -ih * s, iw * s, ih * s);
+  introDrawBig(ctx, im, -iw * s / 2, -ih * s, iw * s, ih * s);
   ctx.restore();
 }
 
@@ -951,7 +983,7 @@ async function introSaveAllLayouts() {
       await new Promise(r => setTimeout(r, 0));
       const cv = document.createElement('canvas');
       try {
-        introDraw(cv, Object.assign({}, st, { layout: k, hilite: false, faceRects: [] }), data);
+        introDraw(cv, Object.assign({}, st, { layout: k, hilite: false, faceRects: [], _k: st.hq !== false ? 2 : 1 }), data);
         const blob = await new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('blob')), 'image/png'));
         files.push({ name: `${nm}_紹介_${INTRO_LAYOUT_SHORT[k]}.png`, data: new Uint8Array(await blob.arrayBuffer()) });
       } catch (e) { failed.push(INTRO_LAYOUT_SHORT[k]); }
@@ -1141,7 +1173,7 @@ function introAutoPlaceFaces() {
         introDrawPortrait(c, W, H, Object.assign({}, st, { flip: st.flip }));
         const d = c.getImageData(0, 0, GW, GH).data;
         for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
-          if (d[(gy * GW + gx) * 4 + 3] > 24) {
+          if (d[(gy * GW + gx) * 4 + 3] > 0) {
             for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
               const ax = gx + dx, ay = gy + dy;
               if (ax >= 0 && ay >= 0 && ax < GW && ay < GH) base[ay * GW + ax] = 1;
@@ -1271,7 +1303,7 @@ function introBodyFit(ctx, st, data, W, H) {
       g.ncards.forEach(r => {
         const x0 = Math.max(0, Math.floor((r.x - 6) / C)), x1 = Math.min(GW - 1, Math.floor((r.x + r.w + 6) / C));
         const y0 = Math.max(0, Math.floor((r.y - 6) / C)), y1 = Math.min(GH - 1, Math.floor((r.y + r.h + 6) / C));
-        for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) if (d[(gy * GW + gx) * 4 + 3] > 24) hit++;
+        for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) if (d[(gy * GW + gx) * 4 + 3] > 0) hit++;
       });
       // 札の幅を狭くするより、立ち絵を小さくするほうを、少しだけ嫌う(札は読めなくなるため)
       const cost = hit * 1000 + pen(f, w);
@@ -1432,15 +1464,19 @@ function introDrawTexts(ctx, W, H, st) {
 // 紹介画像を描く(本体のあとに、文字・セリフを重ねる)
 function introDraw(cv, st, data) {
   const r = introDrawMain(cv, st, data);
-  try { introDrawTexts(cv.getContext('2d'), cv.width, cv.height, st); } catch (e) { /* 文字が描けなくても、画像は出す */ }
+  const K = (st._k === 2) ? 2 : 1;
+  try { introDrawTexts(cv.getContext('2d'), Math.round(cv.width / K), Math.round(cv.height / K), st); } catch (e) { /* 文字が描けなくても、画像は出す */ }
   return r;
 }
 // 紹介画像の本体を cv に描く。入りきらない項目があれば、overflow: true を返す
 function introDrawMain(cv, st, data) {
   const L = INTRO_LAYOUTS[st.layout] || INTRO_LAYOUTS.v;
   const W = L.w, H = L.h;
-  cv.width = W; cv.height = H;
+  // 保存・ZIP・大きく確認のときは、2倍の大きさで描く(st._k)。座標は、いつもの大きさ(W×H)のまま描ける
+  const K = (st._k === 2) ? 2 : 1;
+  cv.width = W * K; cv.height = H * K;
   const ctx = cv.getContext('2d');
+  if (K !== 1) ctx.scale(K, K);
   ctx.textBaseline = 'alphabetic';
   st.occ = [{ x: W - 260, y: H - 34, w: 260, h: 34 }];     // 札を自動で置くときに避ける場所(文字・パネルなど)。描くたびに作り直す
   if (st.layout !== 'h') { try { st.occ.push({ x: 0, y: 0, w: W, h: 34 + introTitleBlock(ctx, st, data, W - 112, 1).h + 14 }); } catch (e) { st.occ.push({ x: 0, y: 0, w: W, h: 230 }); } }
@@ -1529,7 +1565,7 @@ function introCloseDialog() {
 function openIntroImage() {
   if (document.getElementById('intro-overlay')) return;
   const prefs = introLoadPrefs();
-  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, isize: prefs.isize, ibg: prefs.ibg, ibgc: prefs.ibgc, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, bFit: true, txts: [], selfIntro: '', bk: { on: false, auto: true, a: 0.18, s: 1.6, x: 0, y: 0 }, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], sel: null, group: [], hilite: true, undo: [], gesture: false, seq: 0, showCap: false, fscale: 1, faceRects: [] };
+  introState = { layout: prefs.layout, bg: prefs.bg, dim: prefs.dim, show: prefs.show, isize: prefs.isize, ibg: prefs.ibg, ibgc: prefs.ibgc, hq: prefs.hq, bgImg: null, pImg: null, ps: 1, px: 0, py: 0, bFit: true, txts: [], selfIntro: '', bk: { on: false, auto: true, a: 0.18, s: 1.6, x: 0, y: 0 }, flip: false, fileError: '', anchors: introDefaultAnchors(), scenario: '', faces: [], sel: null, group: [], hilite: true, undo: [], gesture: false, seq: 0, showCap: false, fscale: 1, faceRects: [] };
   const saved = (typeof currentImageList === 'function') ? currentImageList() : [];
   const ov = document.createElement('div');
   ov.id = 'intro-overlay';
@@ -1656,7 +1692,8 @@ function openIntroImage() {
       </details>
       <div style="${h}">載せる項目（名前とクラスは、いつも載ります）</div>
       ${INTRO_SHOW_ITEMS.map(([k, n]) => `<label style="${lab}"><input type="checkbox" class="intro-show" data-k="${k}" ${introState.show[k] ? 'checked' : ''}> ${n}</label>`).join('')}
-      <div style="display:flex;gap:8px;margin-top:14px;justify-content:flex-end;">
+      <label style="${lab}margin-top:12px;"><input type="checkbox" id="intro-hq" ${introState.hq !== false ? 'checked' : ''}> 高画質で保存（2倍の大きさ。ファイルは大きくなります）</label>
+      <div style="display:flex;gap:8px;margin-top:8px;justify-content:flex-end;">
         <button type="button" class="sec" id="intro-bigview">大きく確認</button>
         <button type="button" class="sec" id="intro-cancel">やめる</button>
         <button type="button" id="intro-save">画像を保存する</button>
@@ -1909,13 +1946,21 @@ function introWire(ov, saved) {
     cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
   })();
   ov.querySelectorAll('.intro-show').forEach(c => c.addEventListener('change', () => { introState.show[c.dataset.k] = !!c.checked; introSavePrefs(); introSyncControls(); introRenderSoon(); }));
+  q('#intro-hq').addEventListener('change', e => { introState.hq = !!e.target.checked; introSavePrefs(); });
   q('#intro-save').onclick = () => {
-    const cv = q('#intro-canvas');
-    introState.hilite = false;
-    try { introDraw(cv, introState, introGatherData()); } catch (e) { introState.hilite = true; introSetStatus('画像を作れませんでした。（' + (e && e.message ? e.message : e) + '）', true); return; }
-    const nm = (introGatherData().name || 'character').replace(/[\\/:*?"<>|]/g, '_');
-    const back = () => { if (introState) { introState.hilite = true; introRenderSoon(); } };
-    Promise.resolve(exportIntroImage(cv, nm + '_紹介_' + (INTRO_LAYOUT_SHORT[introState.layout] || '') + '.png')).then(back, back);
+    const st = introState;
+    let data, cv = null;
+    try { data = introGatherData(); } catch (e) { introSetStatus('画像を作れませんでした。（' + (e && e.message ? e.message : e) + '）', true); return; }
+    // 高画質(2倍)で描く。描けなかったとき(メモリ不足など)は、ふつうの大きさで描き直す
+    for (const k of (st.hq !== false ? [2, 1] : [1])) {
+      const c = document.createElement('canvas');
+      try { introDraw(c, Object.assign({}, st, { _k: k, hilite: false, faceRects: [] }), data); cv = c; break; }
+      catch (e) { c.width = 0; c.height = 0; }
+    }
+    if (!cv) { introSetStatus('画像を作れませんでした。「高画質」のチェックを外して、もう一度お試しください', true); return; }
+    const nm = (data.name || 'character').replace(/[\\/:*?"<>|]/g, '_');
+    const done = () => { cv.width = 0; cv.height = 0; };
+    Promise.resolve(exportIntroImage(cv, nm + '_紹介_' + (INTRO_LAYOUT_SHORT[st.layout] || '') + '.png')).then(done, done);
   };
 }
 
@@ -1928,7 +1973,7 @@ function introBigView() {
   const cv = document.createElement('canvas');
   try {
     introState.hilite = false;
-    introDraw(cv, introState, introGatherData());
+    introDraw(cv, Object.assign({}, introState, { _k: introState.hq !== false ? 2 : 1, faceRects: [] }), introGatherData());
   } catch (e) { introState.hilite = hl; fail('大きく表示できませんでした。（' + (e && e.message ? e.message : e) + '）'); return; }
   introState.hilite = hl;
   cv.toBlob(b => {
