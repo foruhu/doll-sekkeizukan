@@ -503,6 +503,8 @@ function quickSwitchToCharacter(id) {
 }
 
 // ==========================================================
+// 保存名の重複を調べるための、そろえ方：前後の空白を除き、全角・半角の違いと、大文字・小文字の違いを同じとみなす
+function normSaveName(s) { try { return String(s == null ? '' : s).normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase(); } catch (e) { return String(s || '').trim(); } }
 // 保存名の変更（一覧に出る名前だけを変える。シートの中のドール名は変わらない）
 // ==========================================================
 function renameSelectedSave() {
@@ -520,6 +522,9 @@ function renameSelectedSave() {
   const nn = input.trim().slice(0, 60);
   if (!nn) return alert('名前が空です。変更しませんでした');
   if (nn === cur) return;
+  // 一覧で見分けがつかなくなるので、同じ名前の別のキャラがいるときは、確認する
+  const dup = Object.keys(sheets).filter(k => k !== id && k !== 'autosave_draft' && sheets[k] && normSaveName(sheets[k].name) === normSaveName(nn));
+  if (dup.length && !confirm(`「${nn}」という保存名は、すでに${dup.length}人のキャラクターに付いています。\n一覧で見分けにくくなりますが、このまま変更しますか？`)) return;
   entry.name = nn;
   if (!setSavedSheets(sheets)) return; // 失敗したときは、setSavedSheets が理由を知らせる
   // 下書きがこのキャラの下書きなら、「元: ○○」の表示も合わせる
@@ -709,7 +714,7 @@ function openImageActions(i) {
     <button type="button" data-k="delete" style="${btn}color:#b00;">この画像を削除する</button>
     <button type="button" data-k="" style="${btn}background:#fff;color:#444;margin-bottom:0;">閉じる</button>`;
   ov.appendChild(box);
-  document.body.appendChild(ov);
+  document.body.appendChild(ov); lockOverlayForKeyboard(ov);
   const close = () => ov.remove();
   ov.addEventListener('click', e => { if (e.target === ov) close(); });
   box.addEventListener('click', e => {
@@ -867,3 +872,81 @@ function clearBattleMemo() {
   autoResizeTextarea(el);
   markDirty();
 }
+
+// ---------- 全画面のダイアログを開いている間の、画面の動き対策(iPhone) ----------
+// ・後ろのページが動かないよう、ページをその場に固定する(閉じたら、元の位置にもどす)
+// ・キーボードが出ても、ダイアログが勝手に上下にずれないよう、ダイアログの高さと位置を、見えている範囲(visualViewport)に合わせる
+function lockOverlayForKeyboard(ov) {
+  if (!ov || ov._necroLocked) return;
+  ov._necroLocked = true;
+  const body = document.body;
+  const sy = window.scrollY || window.pageYOffset || 0;
+  const had = body.dataset.necroLocks ? Number(body.dataset.necroLocks) : 0;
+  if (had === 0) {
+    body.dataset.necroSaved = JSON.stringify({ position: body.style.position, top: body.style.top, left: body.style.left, right: body.style.right, width: body.style.width, sy });
+    body.style.position = 'fixed'; body.style.top = (-sy) + 'px'; body.style.left = '0'; body.style.right = '0'; body.style.width = '100%';
+  }
+  body.dataset.necroLocks = String(had + 1);
+  ov.style.overscrollBehavior = 'contain';
+  const vv = window.visualViewport;
+  const fit = () => {
+    if (!ov.isConnected || !vv) return;
+    ov.style.inset = 'auto';
+    ov.style.left = '0'; ov.style.right = '0';
+    ov.style.top = Math.round(vv.offsetTop) + 'px';
+    ov.style.height = Math.round(vv.height) + 'px';
+  };
+  if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit(); }
+  const unlock = () => {
+    if (vv) { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); }
+    const n = Math.max(0, Number(body.dataset.necroLocks || 1) - 1);
+    body.dataset.necroLocks = String(n);
+    if (n === 0) {
+      let sv = {}; try { sv = JSON.parse(body.dataset.necroSaved || '{}'); } catch (e) { sv = {}; }
+      body.style.position = sv.position || ''; body.style.top = sv.top || ''; body.style.left = sv.left || ''; body.style.right = sv.right || ''; body.style.width = sv.width || '';
+      delete body.dataset.necroSaved;
+      window.scrollTo(0, sv.sy || 0);
+    }
+  };
+  // 閉じられたこと(ページから外されたこと)を見張って、固定を解く
+  const mo = new MutationObserver(() => { if (!ov.isConnected) { mo.disconnect(); unlock(); } });
+  mo.observe(body, { childList: true });
+}
+
+// ---------- 想定外のエラーが起きたときに、画面の下に「コード」を出す(報告しやすくする。シートの中身は含めない) ----------
+(function () {
+  const seen = {};
+  window._necroErrors = [];
+  const codeOf = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return 'E-' + h.toString(36).toUpperCase().padStart(5, '0').slice(-5); };
+  function verOf() { try { const m = /app-core\.js\?v=(\d+)/.exec(Array.from(document.scripts).map(s => s.src).join(' ')); return m ? m[1] : '?'; } catch (e) { return '?'; } }
+  function report(msg, src, line) {
+    try {
+      msg = String(msg || '');
+      if (!msg || /^Script error\.?$/.test(msg) || /ResizeObserver loop/.test(msg)) return;       // 拡張機能などの、こちらの責任ではないもの
+      const where = (src ? String(src).split('/').pop().split('?')[0] : '') + (line ? ':' + line : '');
+      const code = codeOf(msg + '|' + where);
+      const info = { code, msg: msg.slice(0, 200), where, at: new Date().toISOString() };
+      window._necroErrors.push(info); if (window._necroErrors.length > 20) window._necroErrors.shift();
+      if (seen[code]) return; seen[code] = true;
+      if (document.getElementById('necro-err-banner')) return;
+      const b = document.createElement('div');
+      b.id = 'necro-err-banner';
+      b.setAttribute('role', 'alert');
+      b.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:100001;background:#3a1010;color:#fff;border:1.5px solid #c0392b;border-radius:8px;padding:8px 10px;font-size:.8rem;line-height:1.5;display:flex;gap:8px;align-items:center;flex-wrap:wrap;';
+      b.innerHTML = '<span style="flex:1 1 200px;">うまく動かなかったところがあります（コード：<b></b>）。続けて使えることが多いですが、困ったときは、このコードを教えてください。</span>';
+      b.querySelector('b').textContent = code;
+      const text = `コード：${code}\n内容：${info.msg}\n場所：${where}\nバージョン：${verOf()}\n時刻：${info.at}\n端末：${navigator.userAgent}`;
+      const copy = document.createElement('button'); copy.type = 'button'; copy.className = 'sec'; copy.textContent = 'エラー情報をコピー';
+      copy.onclick = () => {
+        const done = () => { copy.textContent = 'コピーしました'; };
+        try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(done, () => { if (typeof showCopyDialog === 'function') showCopyDialog('下の文字を、コピーして送ってください。', text); }); return; } } catch (e) { /* 次の方法へ */ }
+        if (typeof showCopyDialog === 'function') showCopyDialog('下の文字を、コピーして送ってください。', text);
+      };
+      const close = document.createElement('button'); close.type = 'button'; close.className = 'sec'; close.textContent = '閉じる'; close.onclick = () => b.remove();
+      b.appendChild(copy); b.appendChild(close);
+      document.body.appendChild(b);
+    } catch (e) { /* エラーの表示で、さらにエラーにならないようにする */ }
+  }
+  window.addEventListener('error', e => report(e && e.message, e && e.filename, e && e.lineno));
+  window.addEventListener('unhandledrejection', e => { const r = e && e.reason; report(r && r.message ? r.message : r, 'promise', 0); });
+})();

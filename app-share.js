@@ -187,7 +187,7 @@ function exportCcfolia() {
       <button type="button" data-k="close" style="${btn}margin-left:auto;">閉じる</button>
     </div>`;
   ov.appendChild(box);
-  document.body.appendChild(ov);
+  document.body.appendChild(ov); lockOverlayForKeyboard(ov);
   const memoEl = box.querySelector('#ccf-memo');
   const stBox = box.querySelector('#ccf-status');
   const note = box.querySelector('#ccf-note');
@@ -260,7 +260,7 @@ function exportCcfolia() {
     if (ex.faces.length) out.data.faces = ex.faces; else delete out.data.faces;
     const jsonText = JSON.stringify(out);
     const done = () => { showToast('✔ コピーしました'); note.textContent = 'コピーしました。ココフォリアのルーム画面（盤面）に貼り付け（Ctrl+V / Cmd+V）すると、キャラクターの駒が作成されます。'; };
-    const manual = () => { showToast('⚠ 自動コピーに失敗しました。手動でコピーしてください'); prompt('自動コピーに失敗しました。以下のデータを手動でコピーし、ココフォリアの盤面に貼り付けてください：', jsonText); };
+    const manual = () => { showToast('⚠ 自動コピーに失敗しました。手動でコピーしてください'); showCopyDialog('自動コピーに失敗しました。以下のデータを手動でコピーし、ココフォリアの盤面に貼り付けてください：', jsonText); };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(jsonText).then(done).catch(manual);
     else manual();
   };
@@ -376,6 +376,46 @@ async function decodeShareString(encoded) {
   return decodeURIComponent(escape(atob(encoded)));
 }
 
+// 長いURLやコードを、手でコピーできる画面に出す。iPhoneでは、時間のかかる処理のあとに自動コピーできないことがあるため、
+// 画面の「コピー」ボタン(押した操作の中でコピーする)と、「共有する」ボタンを付ける。文字は、全部選べる欄に出す
+function showCopyDialog(message, text) {
+  const old = document.getElementById('copy-dialog'); if (old) old.remove();
+  const ov = document.createElement('div');
+  ov.id = 'copy-dialog';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px;';
+  const box = document.createElement('div');
+  box.style.cssText = 'background:#fff;color:#222;max-width:460px;width:100%;border-radius:10px;padding:14px;font-size:.86rem;line-height:1.6;max-height:90vh;overflow:auto;';
+  box.innerHTML = `<div style="margin-bottom:6px;">${escapeHtml(message)}</div>
+    <textarea id="copy-dialog-ta" readonly rows="6" style="width:100%;box-sizing:border-box;font-size:.78rem;word-break:break-all;"></textarea>
+    <div style="font-size:.74rem;color:#666;margin:2px 0 8px;">${String(text).length}文字</div>
+    <div id="copy-dialog-msg" style="font-size:.78rem;min-height:1.2em;margin-bottom:6px;"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+      ${navigator.share ? '<button type="button" id="copy-dialog-share">共有する</button>' : ''}
+      <button type="button" id="copy-dialog-copy">コピー</button>
+      <button type="button" id="copy-dialog-close">閉じる</button>
+    </div>`;
+  ov.appendChild(box); document.body.appendChild(ov); lockOverlayForKeyboard(ov);
+  const ta = box.querySelector('#copy-dialog-ta'), msg = box.querySelector('#copy-dialog-msg');
+  ta.value = String(text);
+  const say = (t, bad) => { msg.textContent = t; msg.style.color = bad ? '#b00020' : '#0a6a2a'; };
+  const selectAll = () => { try { ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length); } catch (e) { /* 選べなくても、手で選べる */ } };
+  selectAll();
+  box.querySelector('#copy-dialog-copy').onclick = async () => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(ta.value); say('✔ コピーしました', false); return; }
+      throw new Error('no clipboard');
+    } catch (e) {
+      selectAll();
+      let ok = false; try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
+      say(ok ? '✔ コピーしました' : 'コピーできませんでした。文字を長押しして、「コピー」を選んでください', !ok);
+    }
+  };
+  const sh = box.querySelector('#copy-dialog-share');
+  if (sh) sh.onclick = async () => { try { await navigator.share({ text: ta.value }); } catch (e) { if (e && e.name !== 'AbortError') say('共有できませんでした。「コピー」を使ってください', true); } };
+  box.querySelector('#copy-dialog-close').onclick = () => ov.remove();
+  ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
+}
+
 async function exportShareCode() {
   const data = getFullData();
   const json = JSON.stringify(data);
@@ -393,10 +433,10 @@ async function exportShareCode() {
 
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(encoded).then(finish).catch(() => {
-      prompt('自動コピーに失敗しました。以下のコードを手動でコピーしてください：', encoded);
+      showCopyDialog('自動コピーに失敗しました。以下のコードを手動でコピーしてください：', encoded);
     });
   } else {
-    prompt('以下のコードをコピーしてください：', encoded);
+    showCopyDialog('以下のコードをコピーしてください：', encoded);
   }
 }
 
@@ -407,8 +447,19 @@ const SUPABASE_URL = 'https://mdasgxjuwrweoxndgdbm.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1kYXNneGp1d3J3ZW94bmRnZGJtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY3MTczNzksImV4cCI6MjEwMjI5MzM3OX0.gqOrziRFncLXP8YwUEGmOxmtCChJ1sPYQhGSvRdXkl8';
 
 // 圧縮済みの共有文字列をSupabaseに保存し、発行されたランダムトークン（推測されにくい文字列）を返す
+// サーバーへの通信。10秒で打ち切り、通信そのものが失敗したとき(ブラウザの「Load failed」「Failed to fetch」)は、分かる言葉にする
+async function supabaseFetch(url, init) {
+  const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), 10000) : null;
+  try {
+    return await fetch(url, ctl ? Object.assign({}, init, { signal: ctl.signal }) : init);
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw new Error('サーバーが10秒以内に応答しませんでした');
+    throw new Error('サーバーに接続できませんでした（通信できない、またはサーバーが止まっている可能性があります。' + (e && e.message ? e.message : '') + '）');
+  } finally { if (timer) clearTimeout(timer); }
+}
 async function saveCharacterToSupabase(encodedPayload, viewOnly) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/create_character`, {
+  const res = await supabaseFetch(`${SUPABASE_URL}/rest/v1/rpc/create_character`, {
     method: 'POST',
     headers: {
       'apikey': SUPABASE_ANON_KEY,
@@ -426,7 +477,7 @@ async function saveCharacterToSupabase(encodedPayload, viewOnly) {
 // トークンから、保存されていた共有文字列と閲覧専用フラグを取得する
 // （直接テーブルを読み取るのではなく、トークンが一致した場合のみ1件返す専用関数を経由する）
 async function loadCharacterFromSupabase(token) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/get_character_by_token`, {
+  const res = await supabaseFetch(`${SUPABASE_URL}/rest/v1/rpc/get_character_by_token`, {
     method: 'POST',
     headers: {
       'apikey': SUPABASE_ANON_KEY,
@@ -443,10 +494,38 @@ async function loadCharacterFromSupabase(token) {
 
 // キャラクターデータをURLに埋め込んだ「共有URL」を作成する（対応端末ならOSの共有シートも使う）
 // まずSupabaseに保存して短いトークン付きURLを作り、失敗した場合は従来のURL埋め込み方式にフォールバックする
+// 閲覧用URLに入れるサムネイルを、小さくする(長い辺400px以内・約80KB以内)。サーバーが大きいデータを受け付けないことがあるため
+async function shrinkShareThumb(src) {
+  const im = await introLoadImage(src);
+  for (const [side, q] of [[400, 0.75], [300, 0.7], [220, 0.65]]) {
+    const k = Math.min(1, side / Math.max(im.naturalWidth, im.naturalHeight));
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(im.naturalWidth * k)); cv.height = Math.max(1, Math.round(im.naturalHeight * k));
+    cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+    let url = cv.toDataURL('image/webp', q);
+    if (!url.startsWith('data:image/webp')) url = cv.toDataURL('image/jpeg', q);
+    cv.width = 0; cv.height = 0;
+    if (safeImageSrc(url) && url.length <= 110000) return url;
+  }
+  return '';
+}
+
 async function exportShareURL() {
   const mode = await confirmIssueShare(false);
   if (!mode) return;
   const data = getFullData();
+  let encodedPlain = null;   // 立ち絵を入れたときの、立ち絵なしの版(保存できず長いURLに切り替えるときに使う)
+  if (window._shareAllowLineup && typeof lineupBuildPortrait === 'function') {
+    try {
+      encodedPlain = await encodeShareString(JSON.stringify(data));
+      const p = await lineupBuildPortrait();
+      if (p) { data.lineupAllow = true; data.lineupPortrait = p; if (window._shareLineupCredit) data.lineupCredit = window._shareLineupCredit; }
+      else { alert('立ち絵が保存されていないので、許可つきにはできません。立ち絵なしで共有します'); encodedPlain = null; }
+    } catch (err) {
+      alert('立ち絵を共有に入れられませんでした。立ち絵なしで共有します。\n（' + (err && err.message ? err.message : err) + '）');
+      delete data.lineupAllow; delete data.lineupPortrait; delete data.lineupCredit; encodedPlain = null;
+    }
+  }
   const json = JSON.stringify(data);
   let encoded;
   try {
@@ -462,11 +541,23 @@ async function exportShareURL() {
   } else {
     try {
       const token = await saveCharacterToSupabase(encoded, false);
-      recordShare(token, data.name, false);
+      recordShare(token, data.name, false, !!data.lineupAllow);
       url = location.origin + location.pathname + '#tok=' + token;
     } catch (err) {
-      if (!confirm('サーバーに保存できませんでした。\n（' + (err && err.message ? err.message : err) + '）\n\n代わりに、保存しない長いURLで作りますか？')) return;
-      url = location.origin + location.pathname + '#share=' + encoded;
+      let retried = false;
+      if (encodedPlain) {      // 立ち絵つきが大きすぎた可能性があるので、立ち絵なしで、もう一度サーバーに保存してみる
+        try {
+          const token2 = await saveCharacterToSupabase(encodedPlain, false);
+          recordShare(token2, data.name, false, false);
+          url = location.origin + location.pathname + '#tok=' + token2;
+          retried = true;
+          alert('サーバーが立ち絵つきのデータを受け付けなかったため、立ち絵なしで共有URLを作りました。');
+        } catch (e5) { /* 立ち絵なしでも失敗したら、下の確認へ */ }
+      }
+      if (!retried) {
+      if (!confirm('サーバーに保存できませんでした。\n（' + (err && err.message ? err.message : err) + '）\n\n代わりに、保存しない長いURLで作りますか？' + (encodedPlain ? '\n※立ち絵の許可は、長いURLには付けられません' : ''))) return;
+      url = location.origin + location.pathname + '#share=' + (encodedPlain || encoded);
+      }
     }
   }
 
@@ -477,10 +568,10 @@ async function exportShareURL() {
       navigator.clipboard.writeText(url).then(() => {
         alert(`共有URLをクリップボードにコピーしました。（${url.length}文字）\n\nLINEなどに貼り付けて送ると、相手がそのURLを開くだけで自動的にこのキャラクターが読み込まれます。`);
       }).catch(() => {
-        prompt('自動コピーに失敗しました。以下のURLを手動でコピーしてください：', url);
+        showCopyDialog('自動コピーに失敗しました。以下のURLを手動でコピーしてください：', url);
       });
     } else {
-      prompt('以下のURLをコピーしてください：', url);
+      showCopyDialog('以下のURLをコピーしてください：', url);
     }
   };
 
@@ -507,7 +598,7 @@ async function exportViewURL() {
     const sheets = getSavedSheets();
     const _imgs = entryImages(sheets[selectedId]);
     if (_imgs.length) {
-      data.shareImage = _imgs[0];
+      try { const th = await shrinkShareThumb(_imgs[0]); if (th) data.shareImage = th; } catch (e) { /* 縮められなければ、画像なしで続ける */ }
     }
   }
 
@@ -529,10 +620,23 @@ async function exportViewURL() {
       recordShare(token, data.name, true);
       url = location.origin + location.pathname + '#tok=' + token;
     } catch (err) {
+      let retried = false;
+      if (data.shareImage) {      // サムネイルつきが大きすぎた可能性があるので、サムネイルなしで、もう一度サーバーに保存してみる
+        try {
+          const d3 = Object.assign({}, data); delete d3.shareImage;
+          const token2 = await saveCharacterToSupabase(await encodeShareString(JSON.stringify(d3)), true);
+          recordShare(token2, data.name, true);
+          url = location.origin + location.pathname + '#tok=' + token2;
+          retried = true;
+          alert('サーバーが画像つきのデータを受け付けなかったため、画像なしで閲覧用URLを作りました。');
+        } catch (e5) { /* 画像なしでも失敗したら、下の確認へ */ }
+      }
+      if (!retried) {
       if (!confirm('サーバーに保存できませんでした。\n（' + (err && err.message ? err.message : err) + '）\n\n代わりに、保存しない長いURLで作りますか？\n（サムネイル画像は含みません）')) return;
       let encodedNoImg = encoded;
       try { const d2 = Object.assign({}, data); delete d2.shareImage; encodedNoImg = await encodeShareString(JSON.stringify(d2)); } catch (e2) {}
       url = location.origin + location.pathname + '#view=' + encodedNoImg;
+      }
     }
   }
 
@@ -543,10 +647,10 @@ async function exportViewURL() {
       navigator.clipboard.writeText(url).then(() => {
         alert(`閲覧用URLをクリップボードにコピーしました。（${url.length}文字）\n\nこのURLを開くと、自動的に表示モード（編集不可）でこのキャラクターが表示されます。相手のブラウザには保存されません。`);
       }).catch(() => {
-        prompt('自動コピーに失敗しました。以下のURLを手動でコピーしてください：', url);
+        showCopyDialog('自動コピーに失敗しました。以下のURLを手動でコピーしてください：', url);
       });
     } else {
-      prompt('以下のURLをコピーしてください：', url);
+      showCopyDialog('以下のURLをコピーしてください：', url);
     }
   };
 
@@ -629,7 +733,11 @@ function applyLoadedShareData(data, isViewOnly) {
       }
     }
   } else {
+    // 相手が、立ち絵を卓まとめ画像などに並べることを許可しているときだけ、別枠に入れる(シートには入れない)
+    let note = '';
+    try { if (typeof lineupStoreOthers === 'function') note = lineupStoreOthers(data) || ''; } catch (e) { note = ''; }
     afterExternalLoad(data);
+    if (note) alert(note);
   }
 }
 
@@ -1330,7 +1438,7 @@ function exportChatPalette() {
       <button type="button" data-k="close" style="${btn}margin-left:auto;">閉じる</button>
     </div>`;
   ov.appendChild(box);
-  document.body.appendChild(ov);
+  document.body.appendChild(ov); lockOverlayForKeyboard(ov);
   const ta = box.querySelector('#cp-text');
   const note = box.querySelector('#cp-note');
   ta.value = getChatPaletteText(data);
@@ -1381,10 +1489,10 @@ function exportChatPalette() {
 const SHARES_KEY = 'necro_shares';
 function getShares() { try { const a = JSON.parse(localStorage.getItem(SHARES_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
 function setShares(a) { try { localStorage.setItem(SHARES_KEY, JSON.stringify(a)); } catch (e) {} }
-function recordShare(token, name, viewOnly) {
+function recordShare(token, name, viewOnly, lineup) {
   try {
     const a = getShares().filter(x => x.token !== token);
-    a.unshift({ token, name: name || '(無名)', viewOnly: !!viewOnly, createdAt: new Date().toISOString() });
+    a.unshift({ token, name: name || '(無名)', viewOnly: !!viewOnly, lineup: !!lineup, createdAt: new Date().toISOString() });
     setShares(a.slice(0, 100));
     renderShareList();
   } catch (e) {}
@@ -1401,15 +1509,30 @@ function confirmIssueShare(isView) {
     const box = document.createElement('div');
     box.style.cssText = 'background:#fff;color:#222;max-width:420px;width:100%;border-radius:10px;padding:16px;font-size:.86rem;line-height:1.6;max-height:90vh;overflow:auto;';
     box.innerHTML = `<div style="font-weight:bold;font-size:.95rem;margin-bottom:6px;">${kind}URLの作り方を選んでください</div>
-      <div style="margin-bottom:10px;">どちらも、URLを知っている人は誰でもキャラクターを読み込めます。</div>
+      <div style="margin-bottom:10px;">どちらも、URLを知っている人は誰でもキャラクターを読み込めます。<br><span style="font-size:.78rem;color:#666;">サーバーが止まっていて保存できないときは、「サーバーに保存しない（長いURL）」を選んでください。</span></div>
+      <div style="margin:0 0 10px;padding:8px;border:1px solid #ccd;border-radius:8px;background:#f6f8ff;font-size:.78rem;">
+        <b>このURLに入るもの</b>
+        <ul style="margin:4px 0 0;padding-left:1.2em;">
+          <li>シートの内容ぜんぶ（名前・能力・スキル・パーツ・メモ・チャパレ・駒の設定など）</li>
+          <li>${isView ? '小さくした立ち絵の画像（1枚）が、一覧用に入ります' : '立ち絵の画像は<b>入りません</b>（下の「許可」を付けたときだけ、小さくした1枚が入ります）'}</li>
+          <li>${isView ? '受け取った人は<b>読むだけ</b>で、書き換えて保存することはできません' : '受け取った人は、自分のブラウザに読み込んで、書き換えられます（あなたのデータは変わりません）'}</li>
+          <li>URLを知っている人は、誰でも読み込めます。他の人に見せたくない内容がないか、確かめてください</li>
+        </ul>
+      </div>
       <button type="button" data-k="server" style="display:block;width:100%;text-align:left;margin:0 0 8px;padding:10px;border:1px solid #888;border-radius:8px;background:#f4f4f4;color:#222;">
         <b>サーバーに保存する（短いURL）</b><br><span style="font-size:.78rem;">データを外部サーバーに保存します。作ったURLは取り消せません。一覧に控えが残ります。</span></button>
       <button type="button" data-k="inline" style="display:block;width:100%;text-align:left;margin:0 0 8px;padding:10px;border:1px solid #888;border-radius:8px;background:#f4f4f4;color:#222;">
         <b>サーバーに保存しない（長いURL）</b><br><span style="font-size:.78rem;">データはURLの中に入れるだけで、どこにも保存しません。URLが数千文字になり、SNSなどに貼ると途中で切れて開けないことがあります。${isView ? 'サムネイル画像は含みません。' : ''}</span></button>
+      ${isView ? '' : `<label style="display:block;margin:0 0 8px;padding:8px;border:1px dashed #b04040;border-radius:8px;font-size:.78rem;"><input type="checkbox" id="share-allow"> <b>立ち絵を、相手の「卓まとめ画像」「立ち絵並べ」に並べることを許可する</b><br>「サーバーに保存する」を選んだときだけ有効です。入るのは、いまのキャラの1枚目の立ち絵(小さく縮めたもの)です。許可は取り消せず、受け取った人は、絵を取り出せてしまいます。自分で描いた絵、または使ってよい絵だけにしてください。</label>
+      <div id="share-allow-box" style="display:none;margin:-4px 0 8px;padding:8px;border:1px solid #b04040;border-radius:8px;font-size:.78rem;background:#fff3f3;"><b style="color:#a02020;">⚠ 許可は取り消せません。</b> 受け取った人は、この絵を取り出せます。<br><label>絵の作者名（任意・40字まで）<input type="text" id="share-credit" maxlength="40" placeholder="例：〇〇さん" style="width:100%;box-sizing:border-box;margin-top:3px;"></label></div>`}
       <button type="button" data-k="" style="display:block;width:100%;padding:8px;border:1px solid #bbb;border-radius:8px;background:#fff;color:#444;">やめる</button>`;
-    ov.appendChild(box); document.body.appendChild(ov);
+    ov.appendChild(box); document.body.appendChild(ov); lockOverlayForKeyboard(ov);
+    const allowEl = box.querySelector('#share-allow');
+    if (allowEl) allowEl.addEventListener('change', () => { box.querySelector('#share-allow-box').style.display = allowEl.checked ? '' : 'none'; });
     box.addEventListener('click', e => {
       const b = e.target.closest('button[data-k]'); if (!b) return;
+      window._shareAllowLineup = !isView && b.dataset.k === 'server' && !!(box.querySelector('#share-allow') && box.querySelector('#share-allow').checked);
+      window._shareLineupCredit = (box.querySelector('#share-credit') ? box.querySelector('#share-credit').value : '').trim().slice(0, 40);
       ov.remove(); resolve(b.dataset.k || null);
     });
   });
@@ -1423,7 +1546,7 @@ function renderShareList() {
   box.innerHTML = a.map(x => {
     const d = new Date(x.createdAt); const ds = isNaN(d) ? '' : `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     return `<div class="share-row">
-      <div class="share-info"><b>${escapeHtml(x.name)}</b><span>${x.viewOnly ? '閲覧用' : '編集可'} ・ ${ds}</span></div>
+      <div class="share-info"><b>${escapeHtml(x.name)}</b><span>${x.viewOnly ? '閲覧用' : '編集可'}${x.lineup ? ' ・ 🧍立ち絵の許可つき' : ''} ・ ${ds}</span></div>
       <div class="share-btns">
         <button type="button" class="sec" data-token="${escapeHtml(x.token)}" onclick="copyShareURL(this.dataset.token)">コピー</button>
         <button type="button" class="sec" data-token="${escapeHtml(x.token)}" onclick="removeShareRecord(this.dataset.token)">控えを消す</button>
@@ -1433,8 +1556,8 @@ function renderShareList() {
 
 function copyShareURL(token) {
   const url = shareUrlOf(token);
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(() => alert('URLをコピーしました')).catch(() => prompt('URLをコピーしてください：', url));
-  else prompt('URLをコピーしてください：', url);
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(() => alert('URLをコピーしました')).catch(() => showCopyDialog('URLをコピーしてください：', url));
+  else showCopyDialog('URLをコピーしてください：', url);
 }
 
 function removeShareRecord(token) {
