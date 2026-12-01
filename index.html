@@ -17,7 +17,7 @@
 <meta name="apple-mobile-web-app-title" content="ドール設計図館">
 <meta name="application-name" content="ドール設計図館">
 <meta name="theme-color" content="#1c2a63">
-<link rel="stylesheet" href="style.css?v=308">
+<link rel="stylesheet" href="style.css?v=309">
 </head>
 <body>
 
@@ -44,7 +44,7 @@
   <div style="display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem; padding: 2px;">
     <div id="editing-name" aria-live="polite"></div>
     <div class="edit-only" style="display: flex; justify-content: space-between; align-items: center;">
-      <span style="display:inline-flex;gap:4px;"><button type="button" class="undo-btn" id="undo-btn" onclick="undoLastAction()" disabled>↩️ 元に戻す</button><button type="button" class="undo-btn" id="redo-btn" onclick="redoLastAction()" disabled>↪️ やり直す</button></span>
+      <span style="display:inline-flex;gap:4px;"><button type="button" class="undo-btn" id="undo-btn" onclick="undoLastAction()" disabled>↩️ 元に戻す</button><button type="button" class="undo-btn" id="redo-btn" onclick="redoLastAction()" disabled>↪️ やり直す</button><button type="button" class="undo-btn" id="new-top-btn" onclick="newBlankSheet()" title="今の入力を白紙に戻す">🆕 新規</button></span>
       <span id="autosave-status"></span>
     </div>
     <div class="edit-hide" style="display: flex; justify-content: space-between; align-items: center;">
@@ -814,6 +814,9 @@
       <li>2026/11/29 紹介画像に、ゲームのタイトル「永い後日談のネクロニカ」(チェックで外せます)と、「PLの名前・ID」を入れられるようにしました。</li>
       <li>2026/12/01 「⚙ 表示設定」を、パネルで選ぶ形にしました。文字・表・配色(スマホではパーツの2段／1行も)を、選ぶとすぐ画面に反映します。「卓で遊ぶ」「作る」「見せる」で、用途に合わせてまとめて切り替えられます。パソコンでも使えます。</li>
       <li>2026/12/01 紹介画像の画面を使いやすくしました。「戻す」「拡大」「保存」を上に固定し、項目を「型・背景／立ち絵／文字／表情差分／載せる項目」のタブに分けました。型は形の絵で選べ、プレビューをタップすると大きく確認できます。「↶ 戻す」で、立ち絵の位置・文字・型・背景などを、ひとつ前に戻せます。</li>
+      <li>2026/12/01 共有URLを、文字で見えるようにしました。URLを作った直後の画面と「発行した共有URLの控え」に、URLがそのまま出て、選んでコピーできます。「開く」ボタンも付けました。コピーしたときの知らせは、画面を止めない小さな表示にしました。</li>
+      <li>2026/12/01 新規作成を分かりやすくしました。画面上のバーにも「🆕 新規」を置きました。白紙にすると、画面の先頭に戻って「白紙に戻しました」と出ます。</li>
+      <li>2026/12/01 保存と削除をしたときに、画面の下に「保存しました」「削除しました」と小さく出るようにしました。はじめて開いたときの案内画面は、閉じずに開き直しても、2回目からは出ません。スキルなどが上限を超えたときの案内は、「減らしてください」と、寵愛で取った場合のやり方を、はっきり書きました。</li>
     </ul>
     <div id="help-version" style="margin-top:12px;padding-top:10px;border-top:1px dashed #555;font-size:.82rem;color:#bbb;line-height:1.7;">
       いま開いているバージョン：<b id="app-version" style="color:#8ff;">-</b>
@@ -837,20 +840,20 @@
   </div>
 </div>
 
-<script src="data.js?v=308"></script>
-<script src="app-core.js?v=308"></script>
-<script src="app-parts.js?v=308"></script>
-<script src="app-skills.js?v=308"></script>
-<script src="app-save.js?v=308"></script>
-<script src="app-dict.js?v=308"></script>
-<script src="app-image.js?v=308"></script>
-<script src="app-intro.js?v=308"></script>
-<script src="app-ccficon.js?v=308"></script>
-<script src="app-lineup.js?v=308"></script>
-<script src="app-look.js?v=308"></script>
-<script src="app-sheetprint.js?v=308"></script>
-<script src="app-share.js?v=308"></script>
-<script src="app-main.js?v=308"></script>
+<script src="data.js?v=309"></script>
+<script src="app-core.js?v=309"></script>
+<script src="app-parts.js?v=309"></script>
+<script src="app-skills.js?v=309"></script>
+<script src="app-save.js?v=309"></script>
+<script src="app-dict.js?v=309"></script>
+<script src="app-image.js?v=309"></script>
+<script src="app-intro.js?v=309"></script>
+<script src="app-ccficon.js?v=309"></script>
+<script src="app-lineup.js?v=309"></script>
+<script src="app-look.js?v=309"></script>
+<script src="app-sheetprint.js?v=309"></script>
+<script src="app-share.js?v=309"></script>
+<script src="app-main.js?v=309"></script>
 <script data-goatcounter="https://dollsekkeizukann.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
 </body>
 </html>
